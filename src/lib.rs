@@ -68,23 +68,26 @@ impl FuzzyHelper {
 pub fn fuzzy_search<Str, Str2, Char, IntoStrIter, IntoStr, StrIter, StrIter2>(
     search: Str,
     data: IntoStrIter,
-) -> Vec<usize>
+) -> impl Iterator<Item = usize>
 where
     IntoStrIter: Iterator<Item = IntoStr>,
     IntoStr: Into<Str2>,
     Str: IntoIterator<IntoIter = StrIter> + Clone,
-    Str2: IntoIterator<IntoIter = StrIter2> + Clone,
+    Str2: IntoIterator<IntoIter = StrIter2>,
     StrIter: Iterator<Item = Char> + Clone,
     StrIter2: Iterator<Item = Char> + Clone,
     Char: Eq,
 {
-    data.map(IntoStr::into)
-        .map(|v| FuzzyHelper::default().compare(search.clone().into_iter(), v.into_iter(), 0, 0))
-        .collect()
+    data.map(IntoStr::into).map(move |v| {
+        FuzzyHelper::default().compare(search.clone().into_iter(), v.into_iter(), 0, 0)
+    })
 }
 
 #[inline]
-pub fn fuzzy_search_str<'a, IntoStrIter>(search: &str, data: IntoStrIter) -> Vec<usize>
+pub fn fuzzy_search_str<'a, IntoStrIter>(
+    search: &str,
+    data: IntoStrIter,
+) -> impl Iterator<Item = usize>
 where
     IntoStrIter: Iterator<Item = &'a str>,
 {
@@ -93,50 +96,41 @@ where
 }
 
 #[cfg(feature = "rayon")]
-pub fn fuzzy_search_par<'a, Str, Str2: 'a, Char, IntoStr: 'a, StrIter>(
-    search: Str,
+pub fn fuzzy_search_par<'a, Str, Str2: 'a, Char, IntoStr, StrIter, StrIter2>(
+    search: &'a Str,
     data: &'a [IntoStr],
     chunk_size: usize,
-) -> Vec<usize>
+) -> impl rayon::iter::ParallelIterator<Item = usize> + 'a
 where
     IntoStr: Sync,
     &'a IntoStr: Into<&'a Str2>,
-    Str: IntoIterator<IntoIter = StrIter> + Send + Sync + Clone,
-    &'a Str2: IntoIterator<IntoIter = StrIter> + Send + Sync + Clone,
+    &'a Str: IntoIterator<IntoIter = StrIter> + Send + Sync,
+    &'a Str2: IntoIterator<IntoIter = StrIter2>,
     StrIter: Iterator<Item = Char> + Clone,
+    StrIter2: Iterator<Item = Char> + Clone,
     Char: Eq,
 {
     use rayon::iter::ParallelIterator;
     use rayon::slice::ParallelSlice;
-    data.par_chunks(chunk_size)
-        .flat_map_iter(|v| {
-            v.into_iter().map(|v| {
-                FuzzyHelper::default().compare(
-                    search.clone().into_iter(),
-                    v.into().into_iter(),
-                    0,
-                    0,
-                )
-            })
-        })
-        .collect()
+    data.par_chunks(chunk_size).flat_map_iter(|v| {
+        v.into_iter()
+            .map(|v| FuzzyHelper::default().compare(search.into_iter(), v.into().into_iter(), 0, 0))
+    })
 }
 
 #[cfg(feature = "rayon")]
 #[inline]
-pub fn fuzzy_search_par_str<IntoStr: AsRef<str> + Sync>(
-    search: &str,
-    data: &[IntoStr],
+pub fn fuzzy_search_par_str<'a, IntoStr: AsRef<str> + Sync>(
+    search: &'a str,
+    data: &'a [IntoStr],
     chunk_size: usize,
-) -> Vec<usize> {
+) -> impl rayon::iter::ParallelIterator<Item = usize> + 'a {
     use rayon::iter::ParallelIterator;
     use rayon::slice::ParallelSlice;
-    data.par_chunks(chunk_size)
-        .flat_map_iter(|v| {
-            v.into_iter()
-                .map(|v| FuzzyHelper::default().compare(search.chars(), v.as_ref().chars(), 0, 0))
-        })
-        .collect()
+    data.par_chunks(chunk_size).flat_map_iter(|v| {
+        v.into_iter()
+            .map(|v| FuzzyHelper::default().compare(search.chars(), v.as_ref().chars(), 0, 0))
+    })
 }
 
 #[cfg(test)]
@@ -148,15 +142,18 @@ mod test {
         let result = fuzzy_search_str(
             "abc",
             vec!["abc", "abdcc", "aabbcc", "abecadło"].into_iter(),
-        );
+        )
+        .collect::<Vec<_>>();
         assert_eq!(result, vec![0, 2, 3, 5]);
     }
 
     #[cfg(feature = "rayon")]
     #[test]
     fn basic_test_par() {
+        use rayon::iter::ParallelIterator;
+
         use crate::fuzzy_search_par;
-        let mut result = fuzzy_search_par::<'_, _, _, _, _, _>(
+        let mut result = fuzzy_search_par::<'_, _, _, _, _, _, _>(
             &vec![1, 2, 3],
             vec![
                 vec![1, 2, 3],
@@ -166,7 +163,8 @@ mod test {
             ]
             .as_slice(),
             10000,
-        );
+        )
+        .collect::<Vec<_>>();
         result.sort();
         let mut expected = vec![0, 2, 3, 5];
         expected.sort();
@@ -176,12 +174,15 @@ mod test {
     #[cfg(feature = "rayon")]
     #[test]
     fn basic_test_par_str() {
+        use rayon::iter::ParallelIterator;
+
         use crate::fuzzy_search_par_str;
         let mut result = fuzzy_search_par_str(
             "abc",
             vec!["abc", "abdcc", "aabbcc", "abecadło"].as_slice(),
             10000,
-        );
+        )
+        .collect::<Vec<_>>();
         result.sort();
         let mut expected = vec![0, 2, 3, 5];
         expected.sort();
