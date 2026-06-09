@@ -23,7 +23,7 @@ impl FuzzyHelper {
         mut b: Iter2,
         mut a_pos: usize,
         mut b_pos: usize,
-        mut score: usize,
+        score: usize,
     ) -> Option<usize>
     where
         C: Eq,
@@ -33,7 +33,7 @@ impl FuzzyHelper {
         if self.best.is_some_and(|v| v < score) {
             return None;
         }
-        let key = a_pos * self.a_len + b_pos;
+        let key = a_pos * (self.a_len + 1) + b_pos;
         if let Some(result) = self.cache[key] {
             let new_score = score + result;
             if self.best.map(|v| v > new_score).unwrap_or(true) {
@@ -61,12 +61,13 @@ impl FuzzyHelper {
                     // Prune
                     return None;
                 }
-                score += 1;
-                let mut result = self.compare(a.clone(), b.clone(), a_pos + 1, b_pos + 1, score);
-                if let Some(b_skip) = self.compare(a_cpy, b, a_pos, b_pos + 1, score) {
+                let new_score = score + 1;
+                let mut result =
+                    self.compare(a.clone(), b.clone(), a_pos + 1, b_pos + 1, new_score);
+                if let Some(b_skip) = self.compare(a_cpy, b, a_pos, b_pos + 1, new_score) {
                     result = Some(result.unwrap_or(b_skip).min(b_skip))
                 }
-                if let Some(a_skip) = self.compare(a, b_cpy, a_pos + 1, b_pos, score) {
+                if let Some(a_skip) = self.compare(a, b_cpy, a_pos + 1, b_pos, new_score) {
                     result = Some(result.unwrap_or(a_skip).min(a_skip))
                 }
                 result.map(|v| v + 1)
